@@ -1,0 +1,51 @@
+.welcome-message {
+    max-width: 600px;
+    margin: 0 auto;
+    text-align: center;
+    padding: 3rem 2rem;
+}
+
+.welcome-message h3 {
+    font-size: 1.5rem;
+    margin-bottom: 1rem;
+    color: var(--text-primary);
+}
+
+.welcome-message p {
+    color: var(--text-secondary);
+    margin-bottom: 2rem;
+}
+
+.example-questions {
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--border-radius);
+    padding: 1.5rem;
+    text-align: left;
+}
+
+.example-questions p {
+    margin-bottom: 0.75rem;
+    font-weight: 500;
+}
+
+.example-questions ul {
+    list-style: none;
+    padding: 0;
+}
+
+.example-questions li {
+    padding: 0.5rem 0;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: color 0.2s;
+}
+
+.example-questions li:hover {
+    color: var(--primary-color);
+}
+
+.example-questions li::before {
+    content: "→ ";
+    margin-right: 0.5rem;
+}

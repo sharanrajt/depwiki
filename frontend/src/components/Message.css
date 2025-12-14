@@ -1,0 +1,121 @@
+.message {
+    margin-bottom: 1.5rem;
+    animation: fadeIn 0.3s ease-in;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.message-user {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.message-user .message-content {
+    background: var(--primary-color);
+    color: white;
+    max-width: 70%;
+    padding: 1rem 1.25rem;
+    border-radius: var(--border-radius);
+    border-bottom-right-radius: 4px;
+}
+
+.message-assistant {
+    display: flex;
+    justify-content: flex-start;
+}
+
+.message-assistant .message-content {
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    max-width: 80%;
+    padding: 1rem 1.25rem;
+    border-radius: var(--border-radius);
+    border-bottom-left-radius: 4px;
+    box-shadow: var(--shadow-sm);
+}
+
+.message-content pre {
+    background: var(--bg-tertiary);
+    padding: 1rem;
+    border-radius: var(--border-radius-sm);
+    overflow-x: auto;
+    margin: 0.75rem 0;
+    font-size: 0.875rem;
+}
+
+.message-content code {
+    background: var(--bg-tertiary);
+    padding: 0.2rem 0.4rem;
+    border-radius: 4px;
+    font-size: 0.875rem;
+    font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
+}
+
+.message-content pre code {
+    background: none;
+    padding: 0;
+}
+
+.message-context {
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.message-context h4 {
+    font-size: 0.875rem;
+    font-weight: 600;
+    margin-bottom: 0.75rem;
+    color: var(--text-secondary);
+}
+
+.context-item {
+    background: var(--bg-secondary);
+    padding: 0.75rem;
+    border-radius: var(--border-radius-sm);
+    margin-bottom: 0.5rem;
+    font-size: 0.8125rem;
+}
+
+.context-item-header {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 0.5rem;
+    color: var(--text-secondary);
+}
+
+.context-item-content {
+    font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
+    color: var(--text-primary);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.message-loading {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}
+
+.message-loading .spinner {
+    width: 12px;
+    height: 12px;
+}
+
+@media (max-width: 768px) {
+    .message-user .message-content,
+    .message-assistant .message-content {
+        max-width: 90%;
+    }
+}

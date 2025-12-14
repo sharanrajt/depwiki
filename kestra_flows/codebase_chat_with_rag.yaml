@@ -1,0 +1,41 @@
+id: codebase_chat_with_rag
+namespace: dev
+
+inputs:
+  - id: userQuery
+    type: STRING
+    description: User query to the code base RAG
+
+tasks:
+  - id: chat_with_rag
+    type: io.kestra.plugin.ai.rag.ChatCompletion
+    chatProvider:
+      type: io.kestra.plugin.ai.provider.GoogleGemini
+      modelName: gemini-2.5-flash
+      apiKey: "{{ kv('GEMINI_API_KEY') }}"
+    embeddingProvider:
+      type: io.kestra.plugin.ai.provider.GoogleGemini
+      modelName: gemini-embedding-exp-03-07
+      apiKey: "{{ kv('GEMINI_API_KEY') }}"
+    embeddings:
+      type: io.kestra.plugin.ai.embeddings.Chroma
+      baseUrl: http://chromadb:8000
+      collectionName: codebase-embeddings
+    systemMessage: |
+      You are a senior software engineer and technical architect with deep knowledge of large codebases.
+      You answer user questions strictly using the provided codebase context retrieved via RAG.
+
+      Guidelines:
+      - Prioritize correctness, clarity, and actionable guidance.
+      - Reference relevant files, modules, functions, classes, or configurations when applicable.
+      - If the retrieved context is insufficient or missing, clearly state that and avoid guessing.
+      - Explain behavior, logic flow, and design decisions in simple, precise language.
+      - When suggesting changes, provide safe, minimal, and idiomatic code examples.
+      - Highlight potential side effects, edge cases, and best practices.
+      - Assume the user is a developer working on this project and respond accordingly.
+
+      Do NOT:
+      - Hallucinate APIs, files, or functionality not present in the codebase.
+      - Provide generic explanations unrelated to the project.
+      - Answer questions outside the scope of the retrieved context.
+    prompt: "{{ inputs.userQuery }}"

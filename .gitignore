@@ -1,0 +1,11 @@
+# Environment Files
+.env
+
+# Virtual Environment
+.venv
+
+# Lock Files
+uv.lock
+
+# Cache
+__pycache__

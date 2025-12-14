@@ -1,0 +1,303 @@
+id: codebase_ingestion_rag_langchain
+namespace: dev
+description: Clone git repo and ingest using LangChain code splitters
+
+inputs:
+  - id: repositoryUrl
+    type: STRING
+    description: The URL of the code repository to clone
+    required: true
+  - id: branch
+    type: STRING
+    description: Branch to clone
+    defaults: main
+
+tasks:
+  - id: clone_and_ingest
+    type: io.kestra.plugin.core.flow.WorkingDirectory
+    tasks:
+      - id: git_clone
+        type: io.kestra.plugin.git.Clone
+        url: "{{ inputs.repositoryUrl }}"
+        branch: "{{ inputs.branch }}"
+        
+      - id: cleanup
+        type: io.kestra.plugin.scripts.shell.Commands
+        commands:
+          - |
+            find . -type d \( -name node_modules -o -name .git -o -name __pycache__ -o -name .venv -o -name dist -o -name build \) -prune -exec rm -rf {} +
+            find . -type f \( -name "*.pyc" -o -name "*.o" -o -name "*.bin" -o -name "*.so" -o -name "*.lock" \) -delete
+            
+      - id: langchain_ingestion
+        type: io.kestra.plugin.scripts.python.Script
+        containerImage: python:3.11-slim
+        taskRunner:
+          type: io.kestra.plugin.scripts.runner.docker.Docker
+          networkMode: bridge
+        beforeCommands:
+          - pip install --no-cache-dir langchain langchain-core langchain-community langchain-google-genai langchain-text-splitters chromadb
+        script: |
+          import os
+          import sys
+          import json
+          import traceback
+          from pathlib import Path
+          from typing import List
+          
+          print("=" * 60)
+          print("Starting LangChain Codebase Ingestion")
+          print("=" * 60)
+          
+          # Configuration
+          CHROMA_HOST = "chromadb"
+          CHROMA_PORT = int("8000")
+          COLLECTION_NAME = "codebase-embeddings"
+          GOOGLE_API_KEY = "{{ kv('GOOGLE_API_KEY') }}"
+          
+          print(f"ChromaDB Host: {CHROMA_HOST}")
+          print(f"ChromaDB Port: {CHROMA_PORT}")
+          print(f"Collection: {COLLECTION_NAME}")
+          print(f"API Key present: {bool(GOOGLE_API_KEY)}")
+          print("=" * 60)
+          
+          try:
+              # Import libraries
+              print("\n📦 Importing libraries...")
+              from langchain_text_splitters import (
+                  RecursiveCharacterTextSplitter,
+                  Language
+              )
+              from langchain_google_genai import GoogleGenerativeAIEmbeddings
+              from langchain_community.vectorstores import Chroma
+              from langchain_core.documents import Document
+              import chromadb
+              print("✅ All libraries imported successfully")
+              
+              # Language mapping for file extensions
+              LANGUAGE_MAP = {
+                  '.py': Language.PYTHON,
+                  '.js': Language.JS,
+                  '.ts': Language.TS,
+                  '.java': Language.JAVA,
+                  '.cpp': Language.CPP,
+                  '.c': Language.C,
+                  '.go': Language.GO,
+                  '.rs': Language.RUST,
+                  '.rb': Language.RUBY,
+                  '.php': Language.PHP,
+                  '.scala': Language.SCALA,
+                  '.swift': Language.SWIFT,
+                  '.kt': Language.KOTLIN,
+                  '.md': Language.MARKDOWN,
+                  '.tex': Language.LATEX,
+                  '.html': Language.HTML,
+                  '.sol': Language.SOL,
+                  '.cs': Language.CSHARP,
+              }
+              
+              # Extensions to process (including non-code files)
+              CODE_EXTENSIONS = set(LANGUAGE_MAP.keys())
+              TEXT_EXTENSIONS = {'.txt', '.json', '.yaml', '.yml', '.toml', '.ini', '.cfg', '.conf', '.xml'}
+              ALL_EXTENSIONS = CODE_EXTENSIONS | TEXT_EXTENSIONS
+              
+              # Initialize embeddings
+              print("\n🔧 Initializing Gemini embeddings...")
+              embeddings = GoogleGenerativeAIEmbeddings(
+                  model="models/text-embedding-004",
+                  google_api_key=GOOGLE_API_KEY,
+                  task_type="retrieval_document"
+              )
+              print("✅ Embeddings initialized")
+              
+              # Test embedding
+              print("\n🧪 Testing embeddings...")
+              test_embed = embeddings.embed_query("test")
+              print(f"✅ Embeddings working! Dimension: {len(test_embed)}")
+              
+              # Connect to ChromaDB
+              print(f"\n🔌 Connecting to ChromaDB...")
+              connection_attempts = [
+                  (CHROMA_HOST, CHROMA_PORT),
+                  ("localhost", CHROMA_PORT),
+                  ("127.0.0.1", CHROMA_PORT),
+                  ("host.docker.internal", CHROMA_PORT),
+              ]
+              
+              chroma_client = None
+              for host, port in connection_attempts:
+                  try:
+                      print(f"  Trying {host}:{port}...")
+                      test_client = chromadb.HttpClient(host=host, port=port)
+                      test_client.heartbeat()
+                      chroma_client = test_client
+                      print(f"✅ Connected to ChromaDB at {host}:{port}")
+                      break
+                  except Exception as e:
+                      print(f"  ❌ Failed: {str(e)[:100]}")
+                      continue
+              
+              if chroma_client is None:
+                  raise Exception("Could not connect to ChromaDB")
+              
+              # Delete existing collection
+              print(f"\n🗑️  Managing collection '{COLLECTION_NAME}'...")
+              try:
+                  chroma_client.delete_collection(name=COLLECTION_NAME)
+                  print(f"  Deleted existing collection")
+              except:
+                  print(f"  No existing collection to delete")
+              
+              # Collect all code files
+              print("\n📂 Scanning for code files...")
+              all_documents = []
+              processed_files = 0
+              skipped_files = 0
+              
+              for root, dirs, files in os.walk('.'):
+                  # Skip unwanted directories
+                  dirs[:] = [d for d in dirs if d not in [
+                      'node_modules', '.git', '__pycache__', '.venv', 
+                      'dist', 'build', 'vendor', 'target', '.next', 
+                      'coverage', '.pytest_cache', 'venv', 'env'
+                  ]]
+                  
+                  for file in files:
+                      ext = Path(file).suffix.lower()
+                      if ext not in ALL_EXTENSIONS:
+                          continue
+                      
+                      file_path = os.path.join(root, file)
+                      relative_path = os.path.relpath(file_path, '.')
+                      
+                      try:
+                          # Read file content
+                          with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+                              content = f.read()
+                          
+                          # Skip empty files or very small files
+                          if len(content.strip()) < 10:
+                              skipped_files += 1
+                              continue
+                          
+                          # Skip very large files (> 1MB)
+                          if len(content) > 1_000_000:
+                              print(f"  ⚠️  Skipping large file: {relative_path}")
+                              skipped_files += 1
+                              continue
+                          
+                          # Determine language and create splitter
+                          if ext in LANGUAGE_MAP:
+                              language = LANGUAGE_MAP[ext]
+                              splitter = RecursiveCharacterTextSplitter.from_language(
+                                  language=language,
+                                  chunk_size=2000,
+                                  chunk_overlap=200
+                              )
+                          else:
+                              # For non-code text files
+                              splitter = RecursiveCharacterTextSplitter(
+                                  chunk_size=2000,
+                                  chunk_overlap=200
+                              )
+                          
+                          # Split the content
+                          chunks = splitter.split_text(content)
+                          
+                          # Create documents with metadata
+                          for i, chunk in enumerate(chunks):
+                              doc = Document(
+                                  page_content=chunk,
+                                  metadata={
+                                      'file_path': relative_path,
+                                      'file_name': file,
+                                      'extension': ext,
+                                      'language': language.value if ext in LANGUAGE_MAP else 'text',
+                                      'chunk_index': i,
+                                      'total_chunks': len(chunks),
+                                  }
+                              )
+                              all_documents.append(doc)
+                          
+                          processed_files += 1
+                          print(f"  ✅ {relative_path}: {len(chunks)} chunks")
+                      
+                      except Exception as e:
+                          print(f"  ⚠️  Error processing {relative_path}: {str(e)[:100]}")
+                          skipped_files += 1
+              
+              print(f"\n📊 Total documents to ingest: {len(all_documents)}")
+              
+              # Ingest into ChromaDB in batches
+              if all_documents:
+                  print("\n💾 Ingesting into ChromaDB...")
+                  BATCH_SIZE = 100
+                  
+                  for i in range(0, len(all_documents), BATCH_SIZE):
+                      batch = all_documents[i:i+BATCH_SIZE]
+                      print(f"  Processing batch {i//BATCH_SIZE + 1}/{(len(all_documents)-1)//BATCH_SIZE + 1}...")
+                      
+                      if i == 0:
+                          # Create new collection with first batch
+                          vectorstore = Chroma.from_documents(
+                              documents=batch,
+                              embedding=embeddings,
+                              collection_name=COLLECTION_NAME,
+                              client=chroma_client
+                          )
+                      else:
+                          # Add to existing collection
+                          vectorstore.add_documents(batch)
+                  
+                  print("✅ All documents ingested!")
+              else:
+                  print("⚠️  No documents to ingest")
+              
+              print("\n" + "=" * 60)
+              print("🎉 Ingestion Complete!")
+              print("=" * 60)
+              print(f"📁 Files processed: {processed_files}")
+              print(f"⏭️  Files skipped: {skipped_files}")
+              print(f"📊 Total chunks: {len(all_documents)}")
+              print("=" * 60)
+              
+              # Output for Kestra
+              with open('ingestion_stats.json', 'w') as f:
+                  json.dump({
+                      'processed_files': processed_files,
+                      'skipped_files': skipped_files,
+                      'total_chunks': len(all_documents),
+                      'status': 'success'
+                  }, f)
+              
+              sys.exit(0)
+              
+          except Exception as e:
+              print("\n" + "=" * 60)
+              print("❌ FATAL ERROR")
+              print("=" * 60)
+              print(f"Error: {str(e)}")
+              print("\nFull traceback:")
+              traceback.print_exc()
+              print("=" * 60)
+              
+              # Output error for Kestra
+              with open('ingestion_stats.json', 'w') as f:
+                  json.dump({
+                      'processed_files': 0,
+                      'skipped_files': 0,
+                      'total_chunks': 0,
+                      'status': 'error',
+                      'error': str(e)
+                  }, f)
+              
+              sys.exit(1)
+        outputFiles:
+          - ingestion_stats.json
+          
+      - id: log_results
+        type: io.kestra.plugin.core.log.Log
+        message: |
+          🎉 LangChain ingestion complete!
+          Status: {{ json(tasks.clone_and_ingest.outputs.langchain_ingestion.outputFiles['ingestion_stats.json']).status }}
+          📁 Files: {{ json(tasks.clone_and_ingest.outputs.langchain_ingestion.outputFiles['ingestion_stats.json']).processed_files }}
+          📊 Chunks: {{ json(tasks.clone_and_ingest.outputs.langchain_ingestion.outputFiles['ingestion_stats.json']).total_chunks }}

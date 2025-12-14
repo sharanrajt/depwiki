@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "depwiki": {
+      "command": "uv",
+      "args": [
+        "run",
+        "python",
+        "mcp_server.py"
+      ],
+      "cwd": "/Users/sharanraj/Projects/depwiki-v2/backend",
+      "env": {
+        "GOOGLE_API_KEY": "${GOOGLE_API_KEY}",
+        "CHROMA_HOST": "localhost",
+        "CHROMA_PORT": "8000",
+        "COLLECTION_NAME": "codebase-embeddings"
+      }
+    }
+  }
+}
