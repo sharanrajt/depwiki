@@ -1,0 +1,337 @@
+# DepWiki Workspace Rules for Cline
+
+## Project Overview
+DepWiki is an application that provides AI agents with MCP (Model Context Protocol) tool calling support, enabling them to access knowledge about private repositories and public repositories that are out of context for different LLMs. This project solves the problem where AI-based coding agents struggle to gain insights into private repositories involved in a project. Private repositories can be part of multiple microservices or libraries that a particular project requires.
+
+## Architecture
+
+DepWiki consists of several interconnected components:
+
+### Backend (FastAPI)
+- **Language**: Python 3.12+
+- **Framework**: FastAPI with automatic API documentation
+- **Key Components**:
+  - `code_indexer.py`: Handles code parsing, chunking, and embedding creation
+  - `rag_chat.py`: Implements RAG-based question answering
+  - `mcp_server.py`: MCP protocol implementation
+  - `main.py`: API endpoints and application lifecycle
+
+### Frontend (React)
+- **Language**: JavaScript (ES6+)
+- **Framework**: React 19 with Vite build system
+- **Features**: Chat interface for interacting with indexed codebases
+
+### Databases & Services
+- **ChromaDB**: Vector database for storing code embeddings (Port: 8000)
+- **PostgreSQL**: Primary database for Kestra workflows (Port: 5432)
+- **Kestra**: Workflow orchestration for complex indexing tasks (Port: 8080)
+
+### CLI Tool
+- **depwiki-init.sh**: Bash script for initializing repositories and triggering indexing
+
+## Important Files
+
+### Backend Files
+- `backend/main.py`: FastAPI server entry point with API endpoints
+- `backend/mcp_server.py`: MCP protocol implementation exposing tools to AI agents
+- `backend/code_indexer.py`: Code parsing, chunking, and embedding creation logic
+- `backend/rag_chat.py`: RAG-based question answering implementation
+- `backend/mcp_config.json`: MCP server configuration for tool definitions
+- `backend/API_DOCUMENTATION.md`: Comprehensive API documentation
+- `backend/MCP_DOCUMENTATION.md`: MCP server usage and integration guide
+- `backend/ingestion_stats.json`: Statistics from last indexing operation
+
+### Configuration Files
+- `docker-compose.yaml`: Service orchestration for ChromaDB, PostgreSQL, and Kestra
+- `depwiki-init.sh`: Initialization script with dependency analysis and indexing
+- `backend/pyproject.toml`: Python dependencies and project configuration
+
+### Frontend Files
+- `frontend/package.json`: Node.js dependencies and scripts
+- `frontend/vite.config.js`: Vite build configuration
+- `frontend/src/App.jsx`: Main React application component
+- `frontend/src/components/ChatContainer.jsx`: Chat interface component
+
+## MCP Integration
+
+The DepWiki MCP server exposes code indexing and RAG chat functionality as MCP tools that can be used by AI agents like Claude Desktop, Cline, or any MCP-compatible client.
+
+### Available MCP Tools
+
+#### 1. `index_codebase`
+Index a codebase directory into ChromaDB for RAG-based querying.
+- **Parameters**: `directory_path` (string, required) - Absolute path to directory
+- **Supported Languages**: Python, JavaScript, TypeScript, Go, Java, C/C++, Rust, Ruby, PHP, Scala, Swift, Kotlin, C#, Solidity, and more
+
+#### 2. `chat_with_codebase`
+Ask questions about an indexed codebase using RAG.
+- **Parameters**:
+  - `question` (string, required): Question to ask about the codebase
+  - `show_context` (boolean, optional): Include retrieved code context (default: false)
+
+#### 3. `get_relevant_documents`
+Retrieve relevant code chunks without generating an answer.
+- **Parameters**:
+  - `question` (string, required): Question to search for
+  - `k` (integer, optional): Number of documents to retrieve (default: 5, max: 20)
+
+#### 4. `check_rag_status`
+Check the status of the RAG system.
+- **Parameters**: None
+- **Returns**: Health status of RAG system and ChromaDB connection
+
+### MCP Configuration
+The MCP server configuration is defined in `backend/mcp_config.json` and includes tool definitions, resource mappings, and server capabilities.
+
+## Indexed Repositories
+
+**Current Status**: No repositories currently indexed in `/tmp/depwiki-repos` (directory exists but empty).
+
+**Last Indexing Operation**:
+- Processed Files: 25
+- Skipped Files: 1
+- Total Chunks: 150
+- Status: Success
+
+**Repository Storage**: Indexed repositories are temporarily stored in `/tmp/depwiki-repos` during the initialization process.
+
+## API Endpoints
+
+The backend provides a comprehensive REST API. Full documentation available at `http://localhost:8001/docs` when running.
+
+### Base URL
+```
+http://localhost:8001
+```
+
+### Core Endpoints
+
+#### `GET /`
+Returns basic API information.
+- **Response**: API metadata and documentation links
+
+#### `GET /health`
+Check the health status of the API and its dependencies.
+- **Response**: Status, RAG initialization status, ChromaDB connection status
+
+#### `POST /index`
+Index a codebase directory into ChromaDB for RAG-based querying.
+- **Request Body**:
+  ```json
+  {
+    "directory_path": "/Users/username/Projects/my-app"
+  }
+  ```
+- **Process**: Validates path, scans code files, creates embeddings, stores in ChromaDB, reinitializes RAG
+
+#### `POST /chat`
+Ask questions about the indexed codebase using RAG.
+- **Request Body**:
+  ```json
+  {
+    "question": "How does the authentication system work?",
+    "show_context": false
+  }
+  ```
+- **Response**: Question, answer, and optionally retrieved context
+
+#### `GET /documents/{question}?k=5`
+Retrieve relevant code chunks for a question without generating an answer.
+- **Parameters**: `question` (path), `k` (query, optional, default: 5)
+- **Use Case**: Debugging retrieval quality and understanding context
+
+## Development Workflow
+
+### Quick Start (Using Docker Compose - Recommended)
+1. **Clone and navigate**:
+   ```bash
+   git clone <repository-url>
+   cd depwiki
+   ```
+
+2. **Create shared network**:
+   ```bash
+   docker network create shared-network
+   ```
+
+3. **Start all services**:
+   ```bash
+   docker-compose up -d
+   ```
+
+4. **Verify services**:
+   - Backend API: http://localhost:8001
+   - Frontend: http://localhost:3000 (after starting)
+   - Kestra UI: http://localhost:8080
+   - ChromaDB: http://localhost:8000
+
+### Manual Development Setup
+
+#### Backend Development
+```bash
+cd backend
+# Install dependencies
+uv sync
+# Set environment variables
+export GOOGLE_API_KEY=your_api_key
+# Run with auto-reload
+uv run uvicorn main:app --reload --host 0.0.0.0 --port 8001
+```
+
+#### Frontend Development
+```bash
+cd frontend
+npm install
+npm run dev  # Starts on http://localhost:3000
+```
+
+### Repository Indexing
+
+#### Using CLI Script (Recommended)
+```bash
+# Index current repository
+./depwiki-init.sh
+
+# Index specific repository
+./depwiki-init.sh /path/to/repo
+
+# Index from GitHub URL
+./depwiki-init.sh --manual github-url
+```
+
+#### Using API Directly
+```bash
+# Index a codebase
+curl -X POST "http://localhost:8001/index" \
+  -H "Content-Type: application/json" \
+  -d '{"directory_path": "/path/to/your/codebase"}'
+
+# Chat with indexed codebase
+curl -X POST "http://localhost:8001/chat" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "How do I create an application?", "show_context": true}'
+```
+
+### MCP Integration Setup
+
+#### For Claude Desktop
+Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
+```json
+{
+  "mcpServers": {
+    "depwiki": {
+      "command": "uv",
+      "args": ["run", "python", "/Users/sharanraj/Projects/depwiki/backend/mcp_server.py"],
+      "env": {
+        "GOOGLE_API_KEY": "your_api_key",
+        "CHROMA_HOST": "localhost",
+        "CHROMA_PORT": "8000"
+      }
+    }
+  }
+}
+```
+
+#### For Cline
+Add to Cline MCP settings:
+```json
+{
+  "mcpServers": {
+    "depwiki": {
+      "command": "uv",
+      "args": ["run", "python", "mcp_server.py"],
+      "cwd": "/Users/sharanraj/Projects/depwiki/backend",
+      "env": {
+        "GOOGLE_API_KEY": "${GOOGLE_API_KEY}",
+        "CHROMA_HOST": "localhost",
+        "CHROMA_PORT": "8000"
+      }
+    }
+  }
+}
+```
+
+## Best Practices
+
+### Development
+1. **Use Docker Compose** for full development environment
+2. **Index Before Chat**: Always index a codebase before trying to query it
+3. **Check Health**: Use `/health` endpoint to verify system readiness
+4. **Specific Questions**: Ask focused questions for better retrieval quality
+5. **Use Context**: Enable `show_context` when debugging or needing source code references
+
+### MCP Usage
+1. **Check Status**: Use `check_rag_status` before heavy operations
+2. **Batch Indexing**: Index large codebases during off-peak hours
+3. **Debug Retrieval**: Use `get_relevant_documents` to understand what context is retrieved
+4. **Path Validation**: Ensure absolute paths when using `index_codebase`
+
+### Code Quality
+1. **Environment Variables**: Never commit API keys to version control
+2. **Error Handling**: Check response status and handle errors appropriately
+3. **Resource Limits**: Consider chunk size and retrieval limits for large codebases
+4. **Logging**: Review Docker logs for troubleshooting: `docker-compose logs`
+
+### Performance Optimization
+1. **Chunk Size**: Default 2000 characters with 200 character overlap works well
+2. **Retrieval Count**: Default k=10 provides good context without overwhelming LLM
+3. **Caching**: ChromaDB caches embeddings for faster subsequent queries
+4. **Background Tasks**: Indexing and RAG reinitialization happen asynchronously
+
+## Environment Variables
+
+### Backend
+- `GOOGLE_API_KEY`: Google API key for embeddings and LLM (required)
+- `CHROMA_HOST`: ChromaDB host (default: localhost)
+- `CHROMA_PORT`: ChromaDB port (default: 8000)
+- `COLLECTION_NAME`: ChromaDB collection name (default: codebase-embeddings)
+- `PORT`: FastAPI server port (default: 8001)
+- `HOST`: FastAPI server host (default: 0.0.0.0)
+
+### Kestra
+- `KESTRA_CONFIGURATION`: YAML configuration for Kestra services
+- `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`: Database credentials
+
+## Supported File Types
+
+The indexer processes multiple programming languages and file types:
+- **Languages**: Python, JavaScript, TypeScript, Go, Java, C/C++, Rust, Ruby, PHP, Scala, Swift, Kotlin, C#, Solidity
+- **Text Files**: Markdown, JSON, YAML, TOML, INI, XML, Plain text, LaTeX, HTML
+
+## Troubleshooting
+
+### Common Issues
+
+1. **Services Not Starting**
+   - Ensure Docker daemon is running
+   - Check port availability (8000, 8001, 8080, 5432)
+   - Verify `shared-network` exists: `docker network ls`
+
+2. **Indexing Fails**
+   - Check file permissions on target directory
+   - Ensure ChromaDB is accessible
+   - Review backend logs: `docker-compose logs backend`
+
+3. **RAG Chat Not Working**
+   - Verify indexing completed successfully
+   - Check ChromaDB connection in `/health` endpoint
+   - Ensure embeddings were created properly
+
+4. **MCP Integration Issues**
+   - Validate `mcp_config.json` syntax
+   - Check MCP server logs
+   - Ensure AI agent supports MCP protocol
+
+### Logs and Debugging
+- **Backend**: `docker-compose logs backend`
+- **ChromaDB**: `docker-compose logs chromadb`
+- **Kestra**: Access UI at http://localhost:8080
+- **MCP Inspector**: `npx @modelcontextprotocol/inspector uv run python backend/mcp_server.py`
+
+## Service Ports
+- **Backend API**: 8001
+- **ChromaDB**: 8000
+- **Kestra**: 8080
+- **PostgreSQL**: 5432
+
+**Last Indexed**: Sat Dec 14 17:28:58 IST 2025
